@@ -7,7 +7,7 @@ from collections import OrderedDict
 
 LETTERS = "abcdefghijklmnopqrstuvwxyz#"
 
-# 🚨 FIX: We define file_fingerprint here so we don't depend on forward_index.py
+# define file_fingerprint here so we don't depend on forward_index.py
 def file_fingerprint(path):
     h = hashlib.sha256()
     try:
