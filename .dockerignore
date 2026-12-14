@@ -1,0 +1,10 @@
+.git
+.gitignore
+__pycache__
+*.pyc
+.venv
+venv
+Notebooks
+index_data
+setup_backend.py
+run_backend_demo.py
