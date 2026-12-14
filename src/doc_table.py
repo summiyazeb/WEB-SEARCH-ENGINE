@@ -1,3 +1,4 @@
+
 import os
 import json
 
@@ -6,7 +7,10 @@ from .forward_index import iter_forward_index, file_fingerprint
 
 
 # Each row stores: doc_id, doc_len, rating, helpful_vote, timestamp, offset
-# Offset tells us where the review starts in the dataset file.
+# Offset tells where the review starts in the dataset file.
+# Offset -1 indicates a dynamically added document stored in new_documents.jsonl.
+
+DEFAULT_NEW_DOCS_PATH = "index_data/new_documents.jsonl"
 
 
 def write_json_atomic(data, path):
@@ -205,7 +209,6 @@ def load_doc_table(path):
         doc_id, doc_len, rating, helpful_vote, timestamp, offset = row
 
         # Check that the whole-number fields are real integers.
-        # type(...) is int also rejects True and False.
         if (
             type(doc_id) is not int
             or type(doc_len) is not int
@@ -215,13 +218,13 @@ def load_doc_table(path):
         ):
             raise ValueError("Invalid values in document table")
 
-        # The rating must be a number, and lengths, votes and offsets
-        # can never be negative.
+        # Rating must be a number, and lengths and votes cannot be negative.
+        # Offset can be -1 for dynamically added documents.
         if (
             type(rating) not in (int, float)
             or doc_len < 0
             or helpful_vote < 0
-            or offset < 0
+            or offset < -1
         ):
             raise ValueError("Invalid values in document table")
 
@@ -241,10 +244,11 @@ def load_doc_table(path):
     return table
 
 
-def read_documents(source_path, table, doc_ids):
-    """Read selected reviews directly from the dataset using their offsets."""
+def read_documents(source_path, table, doc_ids, new_docs_path=DEFAULT_NEW_DOCS_PATH):
+    """Read selected reviews directly from dataset or dynamic store using offsets."""
 
     documents = []
+    dynamic_cache = None
 
     with open(source_path, 'rb') as f:
 
@@ -262,10 +266,30 @@ def read_documents(source_path, table, doc_ids):
             offset = row[4]
 
             # Check that the offset is valid.
-            if type(offset) is not int or offset < 0:
+            if type(offset) is not int or offset < -1:
                 raise ValueError(f"Invalid offset for doc {doc_id}")
 
-            # Jump directly to the review instead of reading the whole dataset.
+            # Dynamically added document (stored in new_documents.jsonl)
+            if offset == -1:
+                if dynamic_cache is None:
+                    dynamic_cache = {}
+                    if os.path.exists(new_docs_path):
+                        with open(new_docs_path, 'r', encoding='utf-8') as nf:
+                            for line in nf:
+                                line = line.strip()
+                                if line:
+                                    rec = normalize_record(json.loads(line))
+                                    dynamic_cache[rec["doc_id"]] = rec
+
+                if doc_id not in dynamic_cache:
+                    raise ValueError(
+                        f"Dynamic doc {doc_id} not found in {new_docs_path}"
+                    )
+
+                documents.append(dynamic_cache[doc_id])
+                continue
+
+            # Jump directly to the review in the original dataset.
             f.seek(offset)
 
             # Read the review line.

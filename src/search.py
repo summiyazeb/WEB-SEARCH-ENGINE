@@ -1,3 +1,4 @@
+
 import math
 import time
 
@@ -90,25 +91,24 @@ def lookup(query, lexicon, get_postings):
 
 # ---------------- SEARCH ENGINE ----------------
 
-HEAVY_BARRELS = ("a", "b", "c", "s", "t","d", "r", "w", "i", "m", "o", "p", "f")   # the slowest barrels to load, kept ready at startup
-MAX_PAGE_SIZE = 50                          # most results one page can hold
-SNIPPET_LENGTH = 200                        # characters of review text shown in a result
+HEAVY_BARRELS = ("a", "b", "c", "s", "t", "d", "r", "w", "i", "m", "o", "p", "f")
+MAX_PAGE_SIZE = 50
+SNIPPET_LENGTH = 200
 
 
 def make_snippet(text, length=SNIPPET_LENGTH):
     """Return the start of a review, cut at the end of a word when possible."""
 
-    # turn every run of spaces, tabs and new lines into one space
-    text = " ".join(text.split())ss
+    # Turn every run of spaces, tabs and new lines into one space
+    text = " ".join(text.split())
 
-    # a short review is shown completely
+    # A short review is shown completely
     if len(text) <= length:
         return text
 
     cut = text[:length]
 
-    # cut at the last space, but only if it is in the second half
-    # otherwise the snippet would be tiny, so cut at exactly length characters
+    # Cut at the last space, but only if it is in the second half
     space = cut.rfind(" ")
     if space >= length // 2:
         cut = cut[:space]
@@ -119,7 +119,7 @@ def make_snippet(text, length=SNIPPET_LENGTH):
 def preload_barrels(store, letters):
     """Read some barrels into memory now, so the first search does not wait for them."""
 
-    # use the public method if BarrelStore has it, otherwise the internal loader
+    # Use the public method if BarrelStore has it, otherwise the internal loader
     if hasattr(store, "preload"):
         store.preload(letters)
     else:
@@ -137,35 +137,35 @@ class SearchEngine:
         meta_path,
         doc_table_path,
         barrel_dir,
-        inverted_path,                       # required, so the freshness check cannot be skipped
+        inverted_path,
         preload=HEAVY_BARRELS,
         cache_size=len(LETTERS),
     ):
         start = time.perf_counter()
 
-        # check the settings before loading anything
-        preload = tuple(dict.fromkeys(preload))          # remove repeated letters
+        # Check the settings before loading anything
+        preload = tuple(dict.fromkeys(preload))
         bad_letters = [ch for ch in preload if ch not in LETTERS]
         if bad_letters:
             raise ValueError(f"unknown barrels to preload: {bad_letters}")
         if cache_size < len(preload):
             raise ValueError("cache_size is smaller than the number of preloaded barrels")
 
-        # the barrels must have been built from this lexicon and this inverted index
+        # The barrels must have been built from this lexicon and this inverted index
         if not barrels_are_current(inverted_path, lexicon_path, barrel_dir):
             raise RuntimeError("the barrels are missing or out of date, build them first")
 
         self.source_path = source_path
 
-        # the lexicon: {word: [word_id, df]}
+        # The lexicon: {word: [word_id, df]}
         self.lexicon = load_lexicon(lexicon_path)
 
-        # review count and average length, ranking needs both
+        # Review count and average length, ranking needs both
         meta = load_meta(meta_path)
         self.num_docs = meta["num_docs"]
         self.avg_doc_len = meta["avg_doc_len"]
 
-        # length, rating, votes, time and file position of every review
+        # Length, rating, votes, time and file position of every review
         self.doc_table = load_doc_table(doc_table_path)
         if len(self.doc_table) != self.num_docs:
             raise ValueError(
@@ -173,13 +173,13 @@ class SearchEngine:
                 f"forward index has {self.num_docs}, rebuild the document table"
             )
 
-        # the barrel store needs word_id -> word, because a barrel is chosen by the first letter
+        # The barrel store needs word_id -> word, because a barrel is chosen by the first letter
         self.id_to_word = {str(info[0]): word for word, info in self.lexicon.items()}
 
-        # barrels are only opened here, nothing is read yet
+        # Barrels are only opened here, nothing is read yet
         self.store = BarrelStore(barrel_dir, cache_size=cache_size, create=False)
 
-        # read the heavy barrels now, so no search pays for them
+        # Read the heavy barrels now, so no search pays for them
         preload_barrels(self.store, preload)
 
         self.startup_seconds = time.perf_counter() - start
@@ -189,21 +189,20 @@ class SearchEngine:
         return {
             "query": query,
             "words": result["words"],
-            "missing": result["missing"],        # words that are not in the dataset at all
-            "total": total,                      # how many reviews match
+            "missing": result["missing"],
+            "total": total,
             "page": page,
             "page_size": page_size,
-            "total_pages": math.ceil(total / page_size),
+            "total_pages": math.ceil(total / page_size) if page_size else 0,
             "results": items,
             "time_ms": round((time.perf_counter() - started) * 1000, 1),
             "timings": {name: round(value, 1) for name, value in timings.items()},
         }
 
     def search(self, query, page=1, page_size=10):
-        """Find the reviews that contain every word of the query, best first.
+        """Find reviews that contain every word of the query, best first.
         Returns one page of results."""
 
-        # check what the caller gave us (type(...) is int also rejects True and False)
         if not isinstance(query, str):
             raise TypeError("query must be text")
         if type(page) is not int or page < 1:
@@ -214,27 +213,27 @@ class SearchEngine:
         started = time.perf_counter()
         timings = {"barrels_ms": 0.0, "match_ms": 0.0, "rank_ms": 0.0, "read_ms": 0.0}
 
-        # wrap the barrel reading in a stopwatch, so we can see where the time goes
+        # Wrap the barrel reading in a stopwatch
         def get_postings(word_ids):
             t = time.perf_counter()
             found = self.store.get_postings_by_ids(word_ids, self.id_to_word)
             timings["barrels_ms"] = (time.perf_counter() - t) * 1000
             return found
 
-        # step 1: find the reviews that contain every word
+        # Step 1: find the reviews that contain every word
         result = lookup(query, self.lexicon, get_postings)
         lookup_ms = (time.perf_counter() - started) * 1000
-        timings["match_ms"] = lookup_ms - timings["barrels_ms"]    # tokenizing and intersecting
+        timings["match_ms"] = lookup_ms - timings["barrels_ms"]
 
         doc_ids = result["doc_ids"]
         total = len(doc_ids)
-        first = (page - 1) * page_size            # position of the first result on this page
+        first = (page - 1) * page_size
 
-        # nothing matches, or the page is past the last result
+        # Nothing matches, or the page is past the last result
         if first >= total:
             return self._response(query, result, total, page, page_size, [], started, timings)
 
-        # step 2: rank, we only need the best (first + page_size) reviews
+        # Step 2: rank, only the best (first + page_size) reviews are needed
         t = time.perf_counter()
         word_ids = [self.lexicon[w][0] for w in dict.fromkeys(result["words"])]
         ranked = rank_documents(
@@ -249,14 +248,14 @@ class SearchEngine:
         page_ranked = ranked[first:first + page_size]
         timings["rank_ms"] = (time.perf_counter() - t) * 1000
 
-        # step 3: read the title and text of the reviews on this page only
+        # Step 3: read the title and text of the reviews on this page only
         t = time.perf_counter()
         reviews = read_documents(
             self.source_path, self.doc_table, [doc_id for doc_id, _ in page_ranked]
         )
         timings["read_ms"] = (time.perf_counter() - t) * 1000
 
-        # step 4: one dictionary per result
+        # Step 4: one dictionary per result
         items = []
         for (doc_id, score), review in zip(page_ranked, reviews):
             items.append({
